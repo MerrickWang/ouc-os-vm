@@ -102,6 +102,9 @@ extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 extern uint64 sys_vmprint(void);
+extern uint64 sys_vmlookup(void);
+extern uint64 sys_pfcount(void);
+// almost there
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -128,6 +131,8 @@ static uint64 (*syscalls[])(void) = {
 [SYS_mkdir]   sys_mkdir,
 [SYS_close]   sys_close,
 [SYS_vmprint] sys_vmprint,
+[SYS_vmlookup] sys_vmlookup,
+[SYS_pfcount]  sys_pfcount,
 };
 
 void

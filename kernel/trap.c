@@ -29,6 +29,20 @@ trapinithart(void)
   w_stvec((uint64)kernelvec);
 }
 
+enum fault_result {
+  FAULT_OUT_OF_RANGE,
+  FAULT_ALREADY_MAPPED,
+  FAULT_RESOLVE_FAILED,
+  FAULT_RESOLVED_READ,
+  FAULT_RESOLVED_WRITE,
+};
+
+static enum fault_result
+//TODO(1): Classify the address and resolve recoverable page faults.
+handle_user_page_fault(struct proc *p, uint64 cause, uint64 va)
+{
+}
+
 //
 // handle an interrupt, exception, or system call from user space.
 // called from, and returns to, trampoline.S
@@ -67,11 +81,38 @@ usertrap(void)
 
     syscall();
   } else if((which_dev = devintr()) != 0){
-    // ok
+    // 已处理设备中断
+  } else if(r_scause() == 13 || r_scause() == 15){
+    uint64 cause = r_scause();
+    uint64 va = r_stval();
+    enum fault_result result = handle_user_page_fault(p, cause, va);
+
+    switch(result){
+    // TODO(2): Count the resolved write fault and read fault.
+
+
+    case FAULT_OUT_OF_RANGE:
+    case FAULT_ALREADY_MAPPED:
+    case FAULT_RESOLVE_FAILED: {
+      const char *reason = "resolve-failed";
+      if(result == FAULT_OUT_OF_RANGE)
+        reason = "out-of-range";
+      else if(result == FAULT_ALREADY_MAPPED)
+        reason = "already-mapped";
+      printf("page fault: %s pid=%d cause=%lu va=0x%lx\n",
+             reason, p->pid, cause, va);
+      printf("usertrap(): unexpected scause 0x%lx pid=%d\n", cause, p->pid);
+      printf("            sepc=0x%lx stval=0x%lx\n", r_sepc(), va);
+      setkilled(p);
+      break;
+    }
+    }
   } else {
-    printf("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
-    printf("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());
-    setkilled(p);
+    printf("usertrap(): unexpected scause 0x%lx pid=%d\n",
+           r_scause(), p->pid);
+    printf("            sepc=0x%lx stval=0x%lx\n",
+           r_sepc(), r_stval());
+    setkilled(p); // 无法处理的异常，标记进程退出
   }
 
   if(killed(p))

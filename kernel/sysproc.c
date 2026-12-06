@@ -5,6 +5,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "pfcount.h"
 #include "vm.h"
 
 uint64
@@ -39,26 +40,24 @@ sys_wait(void)
 uint64
 sys_sbrk(void)
 {
-  uint64 addr;
-  int t;
-  int n;
+  int n, mode;
+  struct proc *p = myproc();
+  uint64 addr = p->sz;
 
   argint(0, &n);
-  argint(1, &t);
-  addr = myproc()->sz;
+  argint(1, &mode);
+  if(mode != SBRK_EAGER && mode != SBRK_LAZY)
+    return -1;
+  if(n > 0 && (addr >= USYSCALL || (uint64)n > USYSCALL - addr))
+    return -1;
+  if(n < 0 && (uint64)(-(long)n) > addr)
+    return -1;
 
-  if(t == SBRK_EAGER || n < 0) {
-    if(growproc(n) < 0) {
-      return -1;
-    }
-  } else {
-    // Lazily allocate memory for this process: increase its memory
-    // size but don't allocate memory. If the processes uses the
-    // memory, vmfault() will allocate it.
-    if(addr + n < addr)
-      return -1;
-    myproc()->sz += n;
-  }
+  if(mode == SBRK_LAZY && n > 0)
+    p->sz = addr + n; // reserve virtual space; allocate on first access
+  else if(growproc(n) < 0)
+    return -1;
+
   return addr;
 }
 
@@ -118,4 +117,36 @@ sys_vmprint(void)
   vmprint(p->pagetable);
 
   return 0;
+}
+
+// TODO: print pte\pa pages\offset\PA for the given virtual address.
+uint64
+sys_vmlookup(void)
+{
+    uint64 va;
+    argaddr(0, &va);
+    return vmlookup(myproc()->pagetable, va);
+}
+uint64
+sys_pfcount(void)
+{
+  int mode;
+  argint(0, &mode);
+
+  struct proc *p = myproc();
+
+  switch(mode){
+  case PF_READ:
+    return p->read_faults;
+  case PF_WRITE:
+    return p->write_faults;
+  case PF_TOTAL:
+    return p->read_faults + p->write_faults;
+  case PF_RESET:
+    p->read_faults = 0;
+    p->write_faults = 0;
+    return 0;
+  default:
+    return PF_ERROR;
+  }
 }

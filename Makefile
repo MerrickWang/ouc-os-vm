@@ -143,6 +143,13 @@ UPROGS=\
 	$U/_forphan\
 	$U/_dorphan\
 	$U/_vmobserve\
+	$U/_vmobserve0\
+	$U/_usyscalltest\
+	$U/_uvmlookup\
+	$U/_c1check\
+	$U/_vmfaulttest\
+	$U/_vmfaultedge\
+	$U/_pfcounttest\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)

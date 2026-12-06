@@ -452,7 +452,34 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
 uint64
 vmfault(pagetable_t pagetable, uint64 va, int read)
 {
-  return 0;
+  struct proc *p = myproc();             // 获取当前进程
+  pte_t *pte;
+  char *mem;
+
+  (void)read;                            // 本实验堆页统一设为可读写
+
+  if(va >= MAXVA || va >= p->sz)         // 拒绝超出合法地址空间的地址
+    return 0;
+
+  uint64 va0 = PGROUNDDOWN(va);          // 向下对齐到虚拟页基址
+
+  pte = walk(pagetable, va0, 0);         // 只查询，不创建页表
+  if(pte != 0 && (*pte & PTE_V))         // 已有映射，不属于待补建的页面
+    return 0;
+
+  mem = kalloc();                       // 分配一个物理页
+  if(mem == 0)
+    return 0;                           // 内存不足
+
+  memset(mem, 0, PGSIZE);                // 清零，避免暴露残留数据
+
+  if(mappages(pagetable, va0, PGSIZE,
+              (uint64)mem, PTE_R | PTE_W | PTE_U) < 0){
+    kfree(mem);                         // 映射失败，回收新分配的物理页
+    return 0;
+  }
+
+  return (uint64)mem;                    // 返回物理页基址，表示处理成功
 }
 
 int
@@ -468,18 +495,51 @@ ismapped(pagetable_t pagetable, uint64 va)
   return 0;
 }
 
-// Print the page table.
-// This function is provided for the C0-2 observation experiment.
-
+// Print each valid PTE and recursively visit non-leaf page-table entries.
 static void
-vmprint_walk(pagetable_t pagetable, int level)
+vmprint_walk(pagetable_t pagetable, int level, uint64 va_prefix)
 {
-  printf("=== Congratulations! Welcome to C1 ===\n");
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pagetable[i];
+
+    // Skip invalid page table entries.
+    if((pte & PTE_V) == 0)
+      continue;
+
+    uint64 va = va_prefix | ((uint64)i << PXSHIFT(level));
+    for(int depth = 2; depth >= level; depth--)
+      printf("%s..", depth == 2 ? "" : " ");
+    printf("%d: va 0x%lx pte 0x%lx pa 0x%lx\n",
+           i, va, pte, PTE2PA(pte));
+
+    if(level > 0 && (pte & (PTE_R | PTE_W | PTE_X)) == 0)
+      vmprint_walk((pagetable_t)PTE2PA(pte), level - 1, va);
+  }
 }
 
 void
 vmprint(pagetable_t pagetable)
 {
-  printf("Printing the Page table %p\n", pagetable);
-  vmprint_walk(pagetable, 0);
+  printf("===OUC===c1: Print Page table ===\n");
+  printf("page table %p\n", pagetable);
+  vmprint_walk(pagetable, 2, 0);
+}
+
+// Inspect only: never allocate a page table for a query.
+int
+vmlookup(pagetable_t pagetable, uint64 va)
+{
+  pte_t *pte;
+  if(va >= MAXVA || (pte = walk(pagetable, va, 0)) == 0 ||
+     (*pte & PTE_V) == 0 || (*pte & (PTE_R | PTE_W | PTE_X)) == 0){
+    printf("VA 0x%lx: not mapped\n", va);
+    return -1;
+  }
+  uint64 pa = PTE2PA(*pte), offset = va & (PGSIZE - 1);
+  printf("VA           : 0x%lx\n", va);
+  printf("PTE          : 0x%lx\n", *pte);
+  printf("PA page      : 0x%lx\n", pa);
+  printf("offset       : 0x%lx\n", offset);
+  printf("PA           : 0x%lx\n", pa + offset);
+  return 0;
 }
